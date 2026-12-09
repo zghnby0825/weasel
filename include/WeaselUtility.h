@@ -336,9 +336,6 @@ inline std::string current_time() {
 #define LOG(x) DEBUG << #x << ": "
 #define DLOG(x) LOG(x)
 
-#define LOG(x) DEBUG << #x << ": "
-#define DLOG(x) LOG(x)
-
 using wstring = std::wstring;
 using string = std::string;
 template <typename T>
