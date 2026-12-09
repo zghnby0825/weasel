@@ -186,7 +186,10 @@ STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
   RegGetStringValue(HKEY_CURRENT_USER, L"Software\\Rime\\weasel",
                     L"ToggleImeOnOpenClose", _ToggleImeOnOpenClose);
   _isToOpenClose = (_ToggleImeOnOpenClose == L"yes");
-  if (m_client.Echo()) {
+  // _EnsureServerConnected() already performs an Echo round trip, so use its
+  // result instead of issuing a second Echo here.
+  if (_EnsureServerConnected()) {
+    _NotifyFocusIn();
     m_client.ProcessKeyEvent(0);
     weasel::ResponseParser parser(NULL, NULL, &_status, &_config,
                                   &_cand->style());
@@ -198,8 +201,26 @@ STDMETHODIMP WeaselTSF::OnSetThreadFocus() {
   return S_OK;
 }
 STDMETHODIMP WeaselTSF::OnKillThreadFocus() {
+  _NotifyFocusOut();
   _AbortComposition();
   return S_OK;
+}
+
+void WeaselTSF::_NotifyFocusIn() {
+  const UINT session_id = m_client.GetSessionId();
+  if (!session_id || _focus_session == session_id)
+    return;
+  _focus_session = session_id;
+  m_client.FocusIn();
+}
+
+void WeaselTSF::_NotifyFocusOut() {
+  if (!_focus_session)
+    return;
+  const bool same_session = m_client.GetSessionId() == _focus_session;
+  _focus_session = 0;
+  if (same_session)
+    m_client.FocusOut();
 }
 BOOL WeaselTSF::_InitThreadFocusSink() {
   com_ptr<ITfSource> pSource;
