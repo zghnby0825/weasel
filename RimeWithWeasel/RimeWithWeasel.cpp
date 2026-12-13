@@ -1,4 +1,4 @@
-﻿#include "stdafx.h"
+#include "stdafx.h"
 #include <RimeWithWeasel.h>
 #include <StringAlgorithm.hpp>
 #include <WeaselConstants.h>
@@ -18,6 +18,37 @@ using namespace weasel;
 static bool hide_ime_mode_icon = false;
 
 static RimeApi* rime_api;
+
+// 2026-12-13: 用户数据目录里一个 *.schema.yaml 都没有时（典型场景：正在手动替换
+// 方案包，目录暂时是空的），不要自动跑 Rime maintenance —— 否则 librime 会认为
+// 这是首次部署，把共享数据目录里的 default.yaml 复制过来并部署默认方案
+// （朙月拼音），既浪费时间又会往用户目录里写不想要的文件，打断手工替换。
+// 显式部署（托盘菜单 / WeaselDeployer）不受影响，仍会正常初始化。
+static bool _HasUserSchemaFiles() {
+  std::error_code ec;
+  const std::filesystem::path user_dir(WeaselUserDataPath().wstring());
+  if (!std::filesystem::exists(user_dir, ec))
+    return false;
+  for (const auto& entry : std::filesystem::directory_iterator(user_dir, ec)) {
+    if (!entry.is_regular_file(ec))
+      continue;
+    const std::wstring name = entry.path().filename().wstring();
+    const std::wstring suffix = L".schema.yaml";
+    if (name.size() > suffix.size() &&
+        name.compare(name.size() - suffix.size(), suffix.size(), suffix) == 0)
+      return true;
+  }
+  return false;
+}
+
+// 构建目录 build 是否存在；缺失时启动会全量重建（大词库要几分钟）。
+static bool _HasBuildDir() {
+  std::error_code ec;
+  const std::filesystem::path build_dir =
+      std::filesystem::path(WeaselUserDataPath().wstring()) / L"build";
+  return std::filesystem::exists(build_dir, ec);
+}
+
 WeaselSessionId _GenerateNewWeaselSessionId(SessionStatusMap sm, DWORD pid) {
   if (sm.empty())
     return (WeaselSessionId)(pid + 1);
@@ -110,11 +141,25 @@ void RimeWithWeaselHandler::Initialize() {
   LOG(INFO) << "Initializing la rime.";
   LOG(INFO) << "calling rime_api->initialize";
   rime_api->initialize(NULL);
-  LOG(INFO) << "starting Rime maintenance";
-  if (rime_api->start_maintenance(/*full_check = */ False)) {
-    m_disabled = true;
-    LOG(INFO) << "waiting for Rime maintenance";
-    rime_api->join_maintenance_thread();
+  // 2026-12-13: 这两种情况启动时不自动跑 maintenance：
+  //   ① 用户目录里没有任何 *.schema.yaml —— librime 会当作首次部署，
+  //      复制 default.yaml 并部署分发默认方案（朙月拼音）；
+  //   ② 构建目录 build/ 不存在 —— 会判定工作区失效并全量重建，
+  //      手动替换方案包（删掉 build/）时很碍事。
+  // 显式部署（托盘「重新部署」/ WeaselDeployer / 安装器）不受影响。
+  if (!_HasUserSchemaFiles()) {
+    LOG(WARNING) << "no *.schema.yaml in user data dir, skipping auto Rime "
+                    "maintenance (default deployment suppressed)";
+  } else if (!_HasBuildDir()) {
+    LOG(WARNING) << "no build dir in user data dir, skipping auto Rime "
+                    "maintenance (full rebuild requires explicit deploy)";
+  } else {
+    LOG(INFO) << "starting Rime maintenance";
+    if (rime_api->start_maintenance(/*full_check = */ False)) {
+      m_disabled = true;
+      LOG(INFO) << "waiting for Rime maintenance";
+      rime_api->join_maintenance_thread();
+    }
   }
 
   RimeConfig config = {NULL};
