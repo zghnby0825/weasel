@@ -63,7 +63,7 @@ RimeWithWeaselHandler::RimeWithWeaselHandler(UI* ui)
     : m_ui(ui),
       m_active_session(0),
       m_disabled(true),
-      m_no_schema_files(false),
+      m_workspace_not_ready(false),
       m_current_dark_mode(false),
       m_global_ascii_mode(false),
       m_show_notifications_time(1200),
@@ -148,8 +148,8 @@ void RimeWithWeaselHandler::Initialize() {
   //   ② 构建目录 build/ 不存在 —— 会判定工作区失效并全量重建，
   //      手动替换方案包（删掉 build/）时很碍事。
   // 显式部署（托盘「重新部署」/ WeaselDeployer / 安装器）不受影响。
+  m_workspace_not_ready = !_HasUserSchemaFiles() || !_HasBuildDir();
   if (!_HasUserSchemaFiles()) {
-    m_no_schema_files = true;
     LOG(WARNING) << "no *.schema.yaml in user data dir, skipping auto Rime "
                     "maintenance (default deployment suppressed)";
   } else if (!_HasBuildDir()) {
@@ -214,12 +214,13 @@ DWORD RimeWithWeaselHandler::FindSession(WeaselSessionId ipc_id) {
 }
 
 DWORD RimeWithWeaselHandler::AddSession(LPWSTR buffer, EatLine eat) {
-  if (m_no_schema_files) {
-    // 用户目录里还没有方案文件：不建会话，免得 rime 用分发的默认方案
-    // （朙月拼音）在用户目录里生成 userdb。等方案文件出现后再正常工作。
-    if (!_HasUserSchemaFiles())
+  if (m_workspace_not_ready) {
+    // 方案文件或 build/ 还没准备齐（典型：正在手工替换方案包）时不建会话，
+    // 否则 librime 只会退回共享目录里的默认方案（朙月拼音），在用户目录里
+    // 写出 luna_pinyin.userdb。等两者都齐了（重新部署之后）再正常工作。
+    if (!_HasUserSchemaFiles() || !_HasBuildDir())
       return 0;
-    m_no_schema_files = false;
+    m_workspace_not_ready = false;
   }
   if (m_disabled) {
     DLOG(INFO) << "Trying to resume service.";

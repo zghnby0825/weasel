@@ -113,9 +113,10 @@ class RimeWithWeaselHandler : public weasel::RequestHandler {
   weasel::UI* m_ui;  // reference
   DWORD m_active_session;
   bool m_disabled;
-  // 用户目录里没有任何方案文件时为 true：不创建会话，避免 rime 用分发的
-  // 默认方案（朙月拼音）在用户目录里留下 userdb。
-  bool m_no_schema_files;
+  // 用户目录里的方案文件或 build/ 还没准备齐（典型：正在手工替换方案包）时为
+  // true：不创建会话，避免 librime 退回共享数据目录的默认方案（朙月拼音）并
+  // 在用户目录里写出 luna_pinyin.userdb 之类的文件。
+  bool m_workspace_not_ready;
   std::string m_last_schema_id;
   std::string m_last_app_name;
   weasel::UIStyle m_base_style;
